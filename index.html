@@ -107,11 +107,23 @@ input[type=file]{display:none}
 #stageCanvas{will-change:transform}
 .mask-item .m-op{cursor:pointer;font-size:11px;padding:2px 6px;border-radius:8px;background:var(--soft)}
 .mask-item.sub .m-op{background:#ffe3e0;color:var(--danger)}
+.group>.st{cursor:pointer;display:flex;justify-content:space-between;align-items:center;min-height:24px}
+.group>.st::after{content:'▾';color:var(--mu);transition:transform .2s}
+.group.collapsed>.st::after{transform:rotate(-90deg)}
+.group.collapsed>*:not(.st){display:none!important}
+.sheet-handle{display:none}
+@media(max-width:768px){
+ .sheet-handle{display:flex;justify-content:center;align-items:center;height:18px;order:2;touch-action:manipulation;cursor:pointer;flex-shrink:0}
+ .sheet-handle::before{content:'';width:48px;height:5px;border-radius:3px;background:#b0b0b6}
+ .sidebar{order:3;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+ .sidebar.sz0{max-height:22dvh}.sidebar.sz2{max-height:78dvh}
+}
 </style>
 </head>
 <body>
 <div class="app">
-  <div class="sidebar">
+  <div class="sheet-handle" id="sheetHandle"></div>
+  <div class="sidebar sz1">
     <div class="brand"><div class="logo">A</div><div><h1>ART DECONSTRUCT</h1><div class="sub">Generative FX & Masking Engine</div></div></div>
     <label class="btn pri" for="fileInput">📁 上傳圖片 (最多20張)</label>
     <input type="file" id="fileInput" accept="image/*" multiple>
@@ -340,6 +352,14 @@ const GROUPS=[
  {title:'氛圍與紋理',rows:[
   S('vignette','暈邊暗角',0,100,0,'%',1),S('scan','CRT 掃描線',0,100,0,'',1),
   S('paper','紙張質感',0,100,0,'%',1),G([S('leak','漏光氛圍',0,100,0,'%',1),S('leakHue','漏光色相',0,360,20,'°',1)])]},
+ {title:'✨ 創意風格 Creative FX',rows:[
+ S('crystal','水晶晶格化',0,100,0,'',1),
+ G([S('stripe','條紋錯位',0,100,0,'',1),S('stripeCount','條紋數量',4,120,30,'',1)]),
+ G([S('dither','拜耳抖色 (Dither)',0,100,0,'%',1),S('ditherSize','抖色像素',1,20,4,'px',1),S('ditherLevels','色階數',2,8,3,'階',1)]),
+ G([S('neon','霓虹輪廓',0,100,0,'%',1),S('neonHue','霓虹色相',0,360,300,'°',1)]),
+ S('emboss','浮雕立體',0,100,0,'%',1),
+ G([S('led','LED 子像素螢幕',0,100,0,'%',1),S('ledSize','像素格大小',3,20,6,'px',1)]),
+ G([S('tilt','移軸微縮模糊',0,100,0,'',1),S('tiltPos','對焦位置',0,100,50,'%',1)])]},
  {title:'多重曝光',rows:[
   E('expoSrcSelect','疊加圖片',[['-1','無']]),S('expoMix','疊加強度',0,100,50,'%',1),
   E('expoBlendSelect','疊加模式',[['screen','濾色'],['normal','正常'],['multiply','色彩疊加'],['overlay','覆蓋'],['difference','差異'],['lighten','變亮']])]},
@@ -1147,7 +1167,7 @@ function togglePickMode(targetName, btnEl){
     btnEl.innerText=targetName==='color'?'✅ 吸取中...':'✅ 完成點選';
     canvas.classList.add('picking');
   }
-  updatePin();updateCanvasCursor();
+  updatePin();updateCanvasCursor();if(IS_MOBILE&&pickTarget)setSheet(0);
 }
 [['symPickBtn','sym'],['spherizePickBtn','spherize'],['distortPickBtn','distort'],['radialPickBtn','radial'],
  ['polarPickBtn','polar'],['hpPickBtn','hp'],['fishPickBtn','fish'],['kaleidoPickBtn','kaleido'],['colorPickBtn','color']].forEach(([id,t])=>{
@@ -1213,7 +1233,7 @@ toggleCropBtn.onclick=()=>{
   zoomScale=1;panX=panY=0;updateCanvasTransform();
   cropping=true;updateCanvasCursor();scheduleOverlay();toggleCropBtn.innerText='❌ 取消裁切';
   if(pickTarget)togglePickMode(pickTarget,document.querySelector('.picking-btn.on'));
-  applyCropBtn.style.display='inline-flex';cropOverlay.style.display='block';initCropBox();
+  applyCropBtn.style.display='inline-flex';cropOverlay.style.display='block';if(IS_MOBILE)setSheet(0);initCropBox();
 };
 $('cropRatioSelect').onchange=()=>{if(cropping)initCropBox();};
 applyCropBtn.onclick=()=>{
@@ -1559,14 +1579,78 @@ function htScreen(g,d,W,H,P,ang,o){
 /* ===== BLOCK 3 STARTS HERE ===== */
 
 const ORDERS={
- default:['toneCurves','shatter','sym','kaleido','tile','geo','spherize','displace','distort','radial','motion','sigWave','vhs','ascii','jpegGlit','slice','sort','echo','chroma','mosaic','glow','bloom','expo','edge','color','risograph','thermal','solarize','contour','cmykInvert','gradBand','texture','halftone','halfpat'],
- color:['toneCurves','color','risograph','thermal','solarize','contour','cmykInvert','gradBand','edge','shatter','sym','kaleido','tile','geo','spherize','displace','distort','radial','motion','sigWave','vhs','ascii','jpegGlit','slice','sort','echo','chroma','mosaic','glow','bloom','expo','texture','halftone','halfpat'],
- glitch:['vhs','ascii','jpegGlit','sigWave','slice','sort','echo','chroma','shatter','sym','kaleido','tile','geo','spherize','displace','distort','radial','motion','mosaic','glow','bloom','expo','edge','toneCurves','color','risograph','thermal','solarize','contour','cmykInvert','gradBand','texture','halftone','halfpat'],
- warp:['toneCurves','color','risograph','thermal','solarize','contour','cmykInvert','gradBand','edge','shatter','sym','kaleido','tile','vhs','ascii','jpegGlit','slice','sort','echo','chroma','radial','motion','mosaic','glow','bloom','expo','geo','spherize','displace','distort','texture','halftone','halfpat']
+ default:['toneCurves','shatter','sym','kaleido','tile','geo','spherize','displace','distort','stripe','crystal','radial','motion','sigWave','vhs','ascii','jpegGlit','slice','sort','echo','chroma','mosaic','glow','bloom','expo','edge','color','risograph','thermal','solarize','contour','cmykInvert','gradBand','tilt','dither','neon','emboss','led','texture','halftone','halfpat'],
+ color:['toneCurves','color','risograph','thermal','solarize','contour','cmykInvert','gradBand','edge','shatter','sym','kaleido','tile','geo','spherize','displace','distort','stripe','crystal','radial','motion','sigWave','vhs','ascii','jpegGlit','slice','sort','echo','chroma','mosaic','glow','bloom','expo','tilt','dither','neon','emboss','led','texture','halftone','halfpat'],
+ glitch:['vhs','ascii','jpegGlit','sigWave','slice','sort','echo','chroma','shatter','sym','kaleido','tile','geo','spherize','displace','distort','stripe','crystal','radial','motion','mosaic','glow','bloom','expo','edge','toneCurves','color','risograph','thermal','solarize','contour','cmykInvert','gradBand','tilt','dither','neon','emboss','led','texture','halftone','halfpat'],
+ warp:['toneCurves','color','risograph','thermal','solarize','contour','cmykInvert','gradBand','edge','shatter','sym','kaleido','tile','vhs','ascii','jpegGlit','slice','sort','echo','chroma','radial','motion','mosaic','glow','bloom','expo','geo','spherize','displace','distort','stripe','crystal','tilt','dither','neon','emboss','led','texture','halftone','halfpat']
 };
 
 const gco=v=>v==='normal'?'source-over':v;
+const CT=new Float32Array(8192);for(let i=0;i<8192;i++)CT[i]=pseudoRandom(i*7.31+1);
 const ST={
+crystal({ctx,W,H,K,p}){
+  if(p.crystalSlider<=0)return;
+  const sz=Math.max(4,p.crystalSlider*.6*K);
+  remap(ctx,W,H,(x,y,o)=>{
+    const gx=Math.floor(x/sz),gy=Math.floor(y/sz);let bd=1e9,bx=x,by=y;
+    for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+      const cx=gx+i,cy=gy+j,k=((cx&63)<<6|(cy&63))*2,px=(cx+CT[k])*sz,py=(cy+CT[k+1])*sz,dd=(px-x)*(px-x)+(py-y)*(py-y);
+      if(dd<bd){bd=dd;bx=px;by=py;}
+    }
+    o[0]=bx;o[1]=by;
+  });
+},
+stripe({ctx,W,H,p}){
+  if(p.stripeSlider<=0)return;
+  const amp=W*.003*p.stripeSlider,bh=H/Math.max(4,p.stripeCountSlider),sd=p.shatterSeed*100;
+  remap(ctx,W,H,(x,y,o)=>{o[0]=x+(pseudoRandom(Math.floor(y/bh)*12.9898+sd)-.5)*2*amp;o[1]=y;});
+},
+tilt({ctx,cv,W,H,K,p}){
+  if(p.tiltSlider<=0)return;
+  const bl=blurred(cv,p.tiltSlider*.4*K,'tltB'),t=pc('tltT',W,H),x=t.getContext('2d');
+  resetCtx(x);x.clearRect(0,0,W,H);x.drawImage(bl,0,0);
+  const c=p.tiltPosSlider/100,w=.1,g=x.createLinearGradient(0,0,0,H),cl=v=>Math.max(0,Math.min(1,v));
+  [[0,1],[cl(c-w-.2),1],[cl(c-w),0],[cl(c+w),0],[cl(c+w+.2),1],[1,1]].forEach(([o,a])=>g.addColorStop(o,`rgba(0,0,0,${a})`));
+  x.globalCompositeOperation='destination-in';x.fillStyle=g;x.fillRect(0,0,W,H);x.globalCompositeOperation='source-over';
+  ctx.drawImage(t,0,0);
+},
+dither({ctx,W,H,K,p}){
+  const str=p.ditherSlider/100;if(str<=0)return;
+  const s=Math.max(1,Math.round(p.ditherSizeSlider*K)),st=255/(p.ditherLevelsSlider-1),k=1-str;
+  const M=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5],img=ctx.getImageData(0,0,W,H),d=img.data,o=[0,0,0];
+  for(let y=0;y<H;y+=s)for(let x=0;x<W;x+=s){
+    const q=(y*W+x)*4,t=(M[(((y/s)&3)<<2)|((x/s)&3)]/16-.5)*st;
+    for(let c=0;c<3;c++)o[c]=Math.round((d[q+c]+t)/st)*st;
+    for(let yy=y;yy<y+s&&yy<H;yy++)for(let xx=x;xx<x+s&&xx<W;xx++){const i=(yy*W+xx)*4;d[i]=d[i]*k+o[0]*str;d[i+1]=d[i+1]*k+o[1]*str;d[i+2]=d[i+2]*k+o[2]*str;}
+  }
+  ctx.putImageData(img,0,0);
+},
+neon({ctx,W,H,p}){
+  const str=p.neonSlider/100;if(str<=0)return;
+  const img=ctx.getImageData(0,0,W,H),d=img.data,lum=lumOf(d,W*H),hs=p.neonHueSlider/360,kk=(.5+str)/60,base=1-str*.75;
+  const lut=Array.from({length:256},(_,v)=>hslToRgb((hs+v/255*.3)%1,1,.55));
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
+    const i=y*W+x,gx=lum[i+1]-lum[i-1]+lum[i-W+1]-lum[i-W-1]+lum[i+W+1]-lum[i+W-1],gy=lum[i+W]-lum[i-W]+lum[i+W-1]-lum[i-W-1]+lum[i+W+1]-lum[i-W+1];
+    let m=Math.sqrt(gx*gx+gy*gy)*kk;m=m>1?1:m;
+    const q=i*4,c=lut[lum[i]],a=m*str*1.6;
+    d[q]=d[q]*base+c[0]*a;d[q+1]=d[q+1]*base+c[1]*a;d[q+2]=d[q+2]*base+c[2]*a;
+  }
+  ctx.putImageData(img,0,0);
+},
+emboss({ctx,W,H,p}){
+  const str=p.embossSlider/100;if(str<=0)return;
+  const img=ctx.getImageData(0,0,W,H),d=img.data,lum=lumOf(d,W*H);
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,v=(lum[i-W-1]-lum[i+W+1])*str*1.5,q=i*4;d[q]+=v;d[q+1]+=v;d[q+2]+=v;}
+  ctx.putImageData(img,0,0);
+},
+led({ctx,W,H,K,p}){
+  const str=p.ledSlider/100;if(str<=0)return;
+  const s=Math.max(3,Math.round(p.ledSizeSlider*K)),img=ctx.getImageData(0,0,W,H),d=img.data,dim=1-str*.85,gap=1-str;
+  for(let y=0;y<H;y++){const vy=y%s===s-1?gap:1;
+    for(let x=0;x<W;x++){const q=(y*W+x)*4,xm=x%s,c=Math.floor(xm*3/s),m=vy*(xm===s-1?gap:1);
+      d[q]*=(c===0?1:dim)*m;d[q+1]*=(c===1?1:dim)*m;d[q+2]*=(c===2?1:dim)*m;}}
+  ctx.putImageData(img,0,0);
+},
 toneCurves({ctx,W,H,p}){
   const curvs = p.curves || getNewCurvesObj();
   const isId=a=>!a||(a.length===2&&a[0].x===0&&a[0].y===0&&a[1].x===1&&a[1].y===1);
@@ -1952,15 +2036,14 @@ edge({ctx,W,H,p}){
 },
 risograph({ctx,W,H,K,p}){
   const str=p.risographSlider/100;if(str<=0)return;
-  const rad=p.risoAngleSlider*Math.PI/180,off=Math.max(1,Math.round(3*K*str)),ox=Math.round(Math.cos(rad)*off),oy=Math.round(Math.sin(rad)*off);let S=null;
-  const img=ctx.getImageData(0,0,W,H),d=img.data;
-  for(let i=0;i<d.length;i+=4){
-    const l=(d[i]*0.299+d[i+1]*0.587+d[i+2]*0.114)/255;
-    if(!S)S=new Uint8ClampedArray(d);const px=(i>>2)%W,py=((i>>2)/W)|0,lm=(a,b)=>{const q=(Math.max(0,Math.min(H-1,py+b))*W+Math.max(0,Math.min(W-1,px+a)))*4;return(S[q]*.299+S[q+1]*.587+S[q+2]*.114)/255;},lr=lm(ox,oy),lb=lm(-ox,-oy);
-    d[i]  = S[i]*(1-str) + (lr > 0.5 ? 255 : 30)*str;
-    d[i+1]= d[i+1]*(1-str) + (l > 0.3 ? 200 : 10)*str;
-    d[i+2]= d[i+2]*(1-str) + (lb < 0.7 ? 180 : 255)*str;
-  }
+  const rad=p.risoAngleSlider*Math.PI/180,off=Math.max(1,Math.round(3*K*str)),ox=Math.round(Math.cos(rad)*off),oy=Math.round(Math.sin(rad)*off);
+  const img=ctx.getImageData(0,0,W,H),d=img.data,S=new Uint8ClampedArray(d),lum=lumOf(S,W*H),k=1-str,mx=W-1,my=H-1;
+  const cl=(v,m)=>v<0?0:v>m?m:v;
+  for(let y=0,i=0;y<H;y++){const ra=cl(y+oy,my)*W,rb=cl(y-oy,my)*W;
+    for(let x=0;x<W;x++,i+=4){
+      const l=lum[y*W+x]/255,lr=lum[ra+cl(x+ox,mx)]/255,lb=lum[rb+cl(x-ox,mx)]/255;
+      d[i]=S[i]*k+(lr>.5?255:30)*str;d[i+1]=S[i+1]*k+(l>.3?200:10)*str;d[i+2]=S[i+2]*k+(lb<.7?180:255)*str;
+    }}
   ctx.putImageData(img,0,0);
 },
 thermal({ctx,W,H,p}){
@@ -2166,10 +2249,10 @@ function bkOf(it,W,H){const p=it.params,cr=p.cropRect;return[W,H,p.rotationSlide
 function runStages(ctx,cv,W,H,K,p,base,only){
   for(const n of(ORDERS[p.orderSelect]||ORDERS.default))if(ST[n]&&(!only||only(n)))ST[n]({ctx,cv,W,H,K,p,base});
 }
-const GEO_STAGES=new Set(['sym','kaleido','geo','spherize','displace','distort','sigWave']);
-const GEO_IDS=new Set(['sym','symAngle','symCx','symCy','kaleido','kaleidoAngle','kaleidoCx','kaleidoCy','polar','polarCx','polarCy','fish','fishCx','fishCy','spherize','spherizeRadius','spherizeCx','spherizeCy','displace','displaceFreq','distort','distortAngle','distortCx','distortCy','sigWave','sigFreq','sigAngle']);
+const GEO_STAGES=new Set(['sym','kaleido','geo','spherize','displace','distort','sigWave','stripe','crystal']);
+const GEO_IDS=new Set(['sym','symAngle','symCx','symCy','kaleido','kaleidoAngle','kaleidoCx','kaleidoCy','polar','polarCx','polarCy','fish','fishCx','fishCy','spherize','spherizeRadius','spherizeCx','spherizeCy','displace','displaceFreq','distort','distortAngle','distortCx','distortCy','sigWave','sigFreq','sigAngle','stripe','stripeCount','crystal']);
 const isGeo=n=>GEO_STAGES.has(n),notGeo=n=>!GEO_STAGES.has(n);
-function geoActive(p){return p.symModeSelect!=='1'||p.kaleidoSlider>0||p.polarSlider>0||p.fishSlider!==0||p.spherizeSlider!==0||p.displaceSlider>0||p.distortSlider>0||p.sigWaveSlider>0;}
+function geoActive(p){return p.symModeSelect!=='1'||p.kaleidoSlider>0||p.polarSlider>0||p.fishSlider!==0||p.spherizeSlider!==0||p.displaceSlider>0||p.distortSlider>0||p.sigWaveSlider>0||p.stripeSlider>0||p.crystalSlider>0;}
 
 /* 遮色片 alpha → 8-bit 權重（有快取）＋「有選取就 255」的支撐遮罩 */
 function alphaWeights(m,W,H,cache){
@@ -2463,6 +2546,7 @@ function doExport(){
     const s=bg==='crop'?Math.max(1080/rw,1920/rh):Math.min(1080/rw,1920/rh);
     W=Math.max(1,Math.round(rw*s));H=Math.max(1,Math.round(rh*s));
   }
+  if(IS_MOBILE&&mode!=='ig_story'&&W*H>9e6){const k=Math.sqrt(9e6/(W*H));W=Math.round(W*k);H=Math.round(H*k);}
   let out;
   try{
     const r=mk(W,H);
@@ -2518,6 +2602,16 @@ window.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();histMove(1);}
 });
 ['dragover','drop'].forEach(t=>window.addEventListener(t,e=>e.preventDefault()));
+let sheetSz=1;
+function setSheet(n){sheetSz=n;const e=document.querySelector('.sidebar');e.classList.remove('sz0','sz1','sz2');e.classList.add('sz'+n);}
+$('sheetHandle').onclick=()=>setSheet(sheetSz===1?2:sheetSz===2?0:1);
+document.querySelectorAll('.group').forEach((g,i)=>{
+  if(IS_MOBILE&&i>0)g.classList.add('collapsed');
+  g.querySelector('.st').onclick=()=>{
+    const c=g.classList.toggle('collapsed');
+    if(!c&&IS_MOBILE){document.querySelectorAll('.group').forEach(o=>{if(o!==g)o.classList.add('collapsed');});setTimeout(()=>g.scrollIntoView({block:'start',behavior:'smooth'}),30);}
+  };
+});
 syncHalftoneUI();refreshPresets();updateHistBtns();
 </script>
 </body>
