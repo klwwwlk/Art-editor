@@ -1,5 +1,5 @@
-/* ========== SSOT 參數與常數註冊表 ========== */
-export const VERSION='12.0.0';
+/* ========== SSOT 參數與常數註冊表 (Art-editor v13) ========== */
+export const VERSION='13.0.0';
 
 export const IS_MOBILE=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)||Math.min(screen.width||9999,innerWidth)<=768;
 export const MAX_SIDE=IS_MOBILE?3072:4096;
@@ -12,23 +12,47 @@ export const HIST_MAX=25;
 /* 必須保留舊版鍵名，避免既有使用者預設遺失 */
 export const PRESET_KEY='art_deconstruct_v10_presets';
 
-export const EXPORT_ONLY_SLIDERS=new Set(['igPadding','exportQuality','diff']);
-export const GLOBAL_ONLY_SLIDERS=new Set(['rotation','frameSize','frameRadius','frameShadow']);
-export const GLOBAL_ONLY_SELECTS=new Set(['frameStyleSelect','frameColorSelect','paletteStripSelect']);
+export const EXPORT_ONLY_SLIDERS=new Set(['exportQuality','diff']);
+export const GLOBAL_ONLY_SLIDERS=new Set([
+  'rotation',
+  'frameImgScale',
+  'frameSize',
+  'frameRadius',
+  'frameShadow',
+  'shadowBlur',
+  'shadowDist',
+  'shadowAngle',
+  'bgBlur'
+]);
+export const GLOBAL_ONLY_SELECTS=new Set([
+  'canvasRatioSelect',
+  'fitModeSelect',
+  'frameColorSelect',
+  'paletteStripSelect'
+]);
 
-export const SKIPK=['diffSlider','rotationSlider','cropRect','flipH','flipV','frameSizeSlider','frameStyleSelect','frameColorSelect','frameRadiusSlider','frameShadowSlider','paletteStripSelect','posterTitle','posterSub'];
+export const SKIPK=[
+  'diffSlider','rotationSlider','cropRect','flipH','flipV',
+  'canvasRatioSelect','fitModeSelect','frameImgScaleSlider',
+  'frameOffX','frameOffY','frameSnap',
+  'frameSizeSlider','frameRadiusSlider',
+  'frameShadowSlider','shadowBlurSlider','shadowDistSlider','shadowAngleSlider','shadowColor',
+  'frameColorSelect','bgCustomColor','bgBlurSlider',
+  'paletteStripSelect','posterTitle','posterSub'
+];
 
 export const PICK_BTNS={
   sym:'symPickBtn',kaleido:'kaleidoPickBtn',spherize:'spherizePickBtn',
   distort:'distortPickBtn',color:'colorPickBtn',radial:'radialPickBtn',
-  hp:'hpPickBtn',polar:'polarPickBtn',fish:'fishPickBtn'
+  hp:'hpPickBtn',polar:'polarPickBtn',fish:'fishPickBtn',
+  bgColor:'bgPickCanvasBtn'
 };
 
 export const TABS=[
   ['⚙️','預設'],['🎭','遮色片'],['✂️','裁切'],['☀️','光影'],['📈','曲線'],
   ['🧩','解構'],['🔮','萬花筒'],['🌀','扭曲'],['🎨','色彩'],['✨','光暈'],
   ['💧','模糊'],['📺','故障'],['⚪','半調'],['🖨️','印藝'],['🌍','極座標'],
-  ['🎞️','氛圍'],['💡','創意'],['🎚️','調色Pro'],['🖼️','多曝'],['🏛️','畫框'],['📸','匯出']
+  ['🎞️','氛圍'],['💡','創意'],['🎚️','調色Pro'],['🖼️','多曝'],['📸','畫框匯出']
 ];
 
 export const RANDOM_POOL=['shatter','kaleido','spherize','displace','distort','hue','vibrance','sat','contrast','colorIso','bloom','sigWave','radialBlur','motionBlur','chroma','mosaic','halftone','glow','vhs','ascii','jpegGlit','slice','pixelSort','echo','hp','risograph','thermal','solarize','contour','cmykInvert','gradBand','duo','posterize','edge','polar','fish','tile','vignette','scan','paper','leak','crystal','stripe','dither','neon','emboss','led','tilt','temp','tint','fade','splitAmt','sketch','fluted','oilPaint','melt','halation'];
@@ -72,7 +96,6 @@ export const GROUPS=[
     </div>`)
   ]),
   E('orderSelect','效果順序',[['default','預設順序'],['color','色彩先行'],['glitch','毀損先行'],['warp','扭曲最後']]),
-  H('<div class="two"><button id="seedBtn">🔀 隨機碎片種子</button><button id="lockSeedBtn">🔓 鎖定種子</button></div>'),
   E('presetSelect','我的預設',[['','(無預設)']],{np:1}),
   H('<div class="two"><button id="savePresetBtn">💾 儲存預設</button><button id="applyPresetBtn">▶ 套用預設</button></div>'),
   B('delPresetBtn','🗑 刪除預設'),
@@ -83,7 +106,7 @@ export const GROUPS=[
   H(`
   <div class="mask-nav"><button id="toggleMaskModeBtn" class="pri">🎭 進入遮色片編輯模式</button></div>
   <div id="maskPanel" style="display:none;" class="sub-group">
-    <div class="row"><label>顯示紅色選取區</label><input type="checkbox" id="showRedOverlay" checked></div>
+    <div class="row chk-row"><label>顯示紅色選取區</label><input type="checkbox" id="showRedOverlay" checked></div>
     <div class="st">遮色片圖層列表</div>
     <div class="mask-list" id="maskListContainer"></div>
     <div class="hint">新增遮色片圖層（支援雙指縮放不誤觸筆刷）：</div>
@@ -97,7 +120,7 @@ export const GROUPS=[
     </div>
     <div id="maskEditArea" style="display:none;flex-direction:column;gap:8px;">
       <div class="two">
-        <div class="row" style="grid-template-columns:1fr auto"><label>🛡 保護此遮色片</label><input type="checkbox" id="maskProtect"></div>
+        <div class="row chk-row"><label>🛡 保護此遮色片</label><input type="checkbox" id="maskProtect"></div>
         <button id="invertWholeMaskBtn">🔄 整體反轉</button>
       </div>
       <div class="hint">保護勾選：退出後調整全域參數不影響此區。整體反轉：快速切換選取內外側。</div>
@@ -167,8 +190,11 @@ export const GROUPS=[
  ]},
 
  {title:'解構與對稱',rows:[
-  S('shatter','超感解構重組',0,100,0,'',1),
-  E('blendModeSelect','混合模式',[['normal','正常'],['difference','差異'],['multiply','色彩疊加'],['screen','濾色'],['overlay','覆蓋']]),
+  G([
+    S('shatter','超感解構重組',0,100,0,'',1),
+    H('<div class="two"><button id="seedBtn">🔀 隨機碎片種子</button><button id="lockSeedBtn">🔓 鎖定碎片種子</button></div>'),
+    E('blendModeSelect','混合模式',[['normal','正常'],['difference','差異'],['multiply','色彩疊加'],['screen','濾色'],['overlay','覆蓋']])
+  ]),
   G([
     E('symModeSelect','對稱格數',[['1','關閉'],['2','2格'],['4','4格'],['8','8格'],['16','16格']]),
     S('symAngle','對稱角度',0,360,0,'°',1),
@@ -328,33 +354,51 @@ export const GROUPS=[
   E('expoSrcSelect','疊加圖片',[['-1','無']]),S('expoMix','疊加強度',0,100,50,'%',1),
   E('expoBlendSelect','疊加模式',[['screen','濾色'],['normal','正常'],['multiply','色彩疊加'],['overlay','覆蓋'],['difference','差異'],['lighten','變亮']])]},
 
- {title:'🖼️ 藝廊畫框與海報排版',rows:[
+ {title:'📸 畫框排版與高解析匯出',rows:[
   G([
-    S('frameSize','畫框留白寬度',0,20,0,'%',1),
-    E('frameStyleSelect','畫框版型',[['gallery','藝廊等距留白'],['polaroid','拍立得厚底留白'],['cinema','電影寬銀幕上下邊']]),
-    E('frameColorSelect','畫框底色',[['white','純白藝廊紙'],['cream','暖米美術紙'],['black','深炭黑'],['auto','🎨 自動取樣主色']]),
-    S('frameRadius','畫面圓角',0,60,0,'px',1),
-    S('frameShadow','立體陰影',0,100,30,'%',1)
+    H('<div class="st">📐 畫布比例、顯示模式與自由定位</div>'),
+    E('canvasRatioSelect','畫布比例',[['original','原圖比例 (Original)'],['1:1','1 : 1 (IG 方圖)'],['4:5','4 : 5 (IG 直式貼文)'],['3:4','3 : 4 (IG 新版貼文)'],['9:16','9 : 16 (IG 限動 / Reels)'],['16:9','16 : 9 (寬銀幕)'],['4:3','4 : 3'],['5:4','5 : 4'],['3:2','3 : 2'],['2:3','2 : 3']]),
+    E('fitModeSelect','顯示模式',[['contain','適應大小 (完整呈現)'],['cover','填滿 (滿版裁切)']]),
+    S('frameImgScale','圖片縮放比例',25,250,100,'%',1),
+    H('<div class="row chk-row"><label for="frameSnapCheck">🧲 自動吸附 (中心與四邊邊界)</label><input type="checkbox" id="frameSnapCheck" checked></div>'),
+    H('<div class="row chk-row"><label for="frameGuideCheck">📏 常駐顯示對齊參考線</label><input type="checkbox" id="frameGuideCheck"></div>'),
+    H('<div class="two"><button id="frameCenterBtn">🎯 一鍵置中</button><button id="frameFreeDragBtn">✋ 全螢幕拖動定位</button></div>'),
+    H('<div class="hint">💡 開啟此分頁時，可直接用單指在畫布上自由拖動圖片位置（雙指仍可縮放檢視）；接近中心與四邊邊界時將自動顯示參考線並吸附。</div>')
   ]),
   G([
+    H('<div class="st">🖼️ 邊界、圓角與五維立體陰影</div>'),
+    S('frameSize','邊界寬度',0,25,0,'%',1),
+    S('frameRadius','圓角程度',0,120,0,'px',1),
+    S('frameShadow','陰影濃度',0,100,30,'%',1),
+    S('shadowBlur','陰影模糊度',0,120,32,'px',1),
+    S('shadowDist','陰影距離',0,100,12,'px',1),
+    S('shadowAngle','陰影角度',0,360,90,'°',1),
+    H('<div class="row"><label for="shadowColorPicker">陰影顏色</label><div class="color-row"><input type="color" id="shadowColorPicker" value="#000000"><span class="color-hex" id="shadowColorHex">#000000</span><button class="mini-btn" id="shadowColorResetBtn" title="重設純黑陰影">重設</button></div></div>')
+  ]),
+  G([
+    H('<div class="st">🎨 畫布背景與自訂模糊背景圖</div>'),
+    E('frameColorSelect','背景模式',[['white','純白 (#FFFFFF)'],['black','純黑 (#000000)'],['cream','米色 (#F3EDE1)'],['custom','🎨 自由取色'],['auto','✨ 自動偵測圖片主色'],['blur','🖼 模糊背景圖 (支援上傳背景)']]),
+    H('<div class="row" id="bgCustomRow" style="display:none"><label for="bgColorPicker">自由取色</label><div class="color-row"><input type="color" id="bgColorPicker" value="#2a2a35"><span class="color-hex" id="bgColorHex">#2A2A35</span><button class="mini-btn picking-btn" id="bgPickCanvasBtn" title="點擊畫布吸取背景色">📍 吸色</button></div></div>'),
+    S('bgBlur','背景模糊度',0,100,40,'%',1),
+    H('<div class="two" id="bgUploadRow" style="display:none"><label class="btn" for="bgFileInput">🖼 上傳背景圖片</label><button id="clearBgImgBtn" style="display:none">✖ 改回原圖背景</button></div>'),
+    H('<div class="hint" id="bgImgStatus" style="display:none">目前背景圖：使用當前作品自動延伸</div>')
+  ]),
+  G([
+    H('<div class="st">🏷️ 海報色票條與簽名（選填）</div>'),
     E('paletteStripSelect','🎨 博物館色票條',[['off','關閉'],['on','開啟（自動擷取 5 主色）']]),
     H('<div class="row"><label>海報主標</label><input type="text" id="posterTitleInput" value="" placeholder="例：UNTITLED NO.01"></div>'),
-    H('<div class="row"><label>副標／簽名</label><input type="text" id="posterSubInput" value="" placeholder="例：2026 · ART DECONSTRUCT"></div>'),
-    H('<div class="hint">💡 設定畫框寬度 > 0 時，可自動於底部留白區呈現主標、簽名與 5 色調色盤，匯出 IG 時同樣高解析銳利呈現。</div>')
-  ])]},
-
- {title:'📸 高解析 IG 最佳化與下載',rows:[
-  E('exportSizeSelect','輸出尺寸 preset',[['ig_post_opt','IG 貼文最佳化 (寬 1440px 超採樣)'],['ig_story_opt','IG 限時動態最佳化 (1440×2560px 9:16)'],['ig_story_1080','IG 限時動態標準 (1080×1920px 9:16)'],['original','原圖尺寸 (Original)'],['5mp','5 MP (長邊 ~2560px)'],['10mp','10 MP (長邊 ~3648px)'],['15mp','15 MP (長邊 ~4472px)']],{np:1}),
-  E('igBgSelect','IG 限動背景模式',[['crop','直式 9:16 滿版裁切'],['blur','原圖比例 + 柔焦模糊背景'],['black','原圖比例 + 純黑背景'],['white','原圖比例 + 純白背景']],{np:1,hide:1}),
-  S('igPadding','限動留白內縮',0,15,0,'%',1),
+    H('<div class="row"><label>副標／簽名</label><input type="text" id="posterSubInput" value="" placeholder="例：2026 · ART-EDITOR V13"></div>')
+  ]),
   G([
+    H('<div class="st">💾 高解析 IG 最佳化匯出</div>'),
+    E('exportSizeSelect','輸出尺寸 preset',[['ig_post_opt','IG 高畫質最佳化 (寬 1440px 超採樣)'],['ig_1080','IG 標準畫質 (寬 1080px)'],['original','原圖基準尺寸 (Original)'],['5mp','5 MP (長邊 ~2560px)'],['10mp','10 MP (長邊 ~3648px)'],['15mp','15 MP (長邊 ~4472px)']],{np:1}),
     E('exportFormatSelect','輸出格式 (sRGB)',[['jpg_hq','JPG 最佳畫質 (IG 推薦 92~95%)'],['png','無損 PNG (適合 Jpegli 轉檔)']],{np:1}),
     S('exportQuality','JPG 壓縮品質',80,100,94,'%',1),
-    E('antiBandingSelect','抗斷層微噪點抖動',[['auto','智慧開啟 (IG 模式防漸層色帶)'],['on','強制開啟 (8-bit Dithering)'],['off','關閉']],{np:1})
-  ]),
-  H('<div class="export-meta" id="exportInfoBadge">輸出規格：等待載入圖片 · sRGB</div>'),
-  H('<div class="hint">💡 IG 最佳實踐：寬 1440px（貼文）與 1440×2560px（限動）搭配 94% 品質與抗斷層微噪點，可有效抵禦平台重壓；上傳時請於 IG 設定開啟「以最高畫質上傳」。</div>'),
-  B('downloadBtn','💾 匯出最佳化圖片','pri')]}
+    E('antiBandingSelect','抗斷層微噪點抖動',[['auto','智慧開啟 (IG 模式防漸層色帶)'],['on','強制開啟 (8-bit Dithering)'],['off','關閉']],{np:1}),
+    H('<div class="export-meta" id="exportInfoBadge">輸出規格：等待載入圖片 · sRGB</div>'),
+    H('<div class="hint">💡 不論選擇何種畫布比例與輸出尺寸，皆完整套用上方設定的「填滿／適應大小」、自由拖曳位置、圓角、五維陰影與背景。</div>'),
+    B('downloadBtn','💾 匯出最佳化圖片','pri')
+  ])]}
 ];
 
 /* 動態控制項註冊表（由 ui.js renderControls() 填充） */

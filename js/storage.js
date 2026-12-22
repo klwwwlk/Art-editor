@@ -7,22 +7,44 @@ import {
   SELECTS,
   SLIDER_DEF,
   GLOBAL_ONLY_SELECTS
-} from './config.js?v=12.0.0';
-import { state, defaults, getCurrentParams } from './state.js?v=12.0.0';
+} from './config.js?v=13.0.0';
+import { state, defaults, getCurrentParams } from './state.js?v=13.0.0';
 import { $, haptic, showTip, makeWorkCanvas } from './utils.js?v=12.0.0';
-import { scClear, requestRender } from './pipeline.js?v=12.0.0';
-import { freeMask, renderMaskList, syncMaskUI, scheduleOverlay } from './masking.js?v=12.0.0';
-import { cancelCrop, updateCanvasTransform } from './viewport.js?v=12.0.0';
-import { loadUI, updateRailDots } from './ui.js?v=12.0.0';
-import { updateExportInfo } from './export.js?v=12.0.0';
+import { scClear, requestRender } from './pipeline.js?v=13.0.0';
+import { freeMask, renderMaskList, syncMaskUI, scheduleOverlay } from './masking.js?v=13.0.0';
+import { cancelCrop, updateCanvasTransform, syncFrameDragState, togglePickMode } from './viewport.js?v=13.0.0';
+import { loadUI, updateRailDots, syncFrameUI } from './ui.js?v=13.0.0';
+import { updateExportInfo } from './export.js?v=13.0.0';
+import { clearBgBlurCache } from './stages/texture_frame.js?v=13.0.0';
 
 /* ========== 圖片佇列、Mipmap、空狀態與範例圖 ========== */
+const escHtml=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function releaseItemUrls(it){
+  if(!it)return;
+  if(it.thumbUrl)URL.revokeObjectURL(it.thumbUrl);
+  if(it._bgUrls){
+    for(const u of it._bgUrls){
+      if(!state.queue.some(q=>q!==it&&(q.bgUrl===u||(q._bgUrls&&q._bgUrls.has(u))))){
+        URL.revokeObjectURL(u);
+      }
+    }
+    it._bgUrls.clear();
+  }
+}
+
 export function syncEmptyUI(){
   const has=state.queue.length>0;
   $('emptyHero').classList.toggle('hidden',has);
   $('stageCanvas').style.display=has?'block':'none';
   $('histBox').classList.toggle('show',has&&state.showHist);
-  if(!has){$('overlayCanvas').style.display='none';$('splitLine').style.display='none';}
+  if(!has){
+    $('overlayCanvas').style.display='none';
+    $('splitLine').style.display='none';
+    if($('maskFloat'))$('maskFloat').classList.remove('show');
+    if($('frameFloat'))$('frameFloat').classList.remove('show');
+  }
+  syncFrameDragState();
 }
 
 export function rawDims(it,ignoreCrop=false){
@@ -72,19 +94,30 @@ export function buildOrientedBase(it,tw,th){
 export function updateExpoDropdown(){
   const sel=$('expoSrcSelect');if(!sel)return;
   const cur=sel.value;
-  sel.innerHTML='<option value="-1">無</option>'+state.queue.map((it,i)=>`<option value="${i}">#${i+1} ${it.name.slice(0,18)}</option>`).join('');
+  sel.innerHTML='<option value="-1">無</option>'+state.queue.map((it,i)=>`<option value="${i}">#${i+1} ${escHtml(it.name.slice(0,18))}</option>`).join('');
   if([...sel.options].some(o=>o.value===cur))sel.value=cur;
 }
 
+/* 載入第 1 張照片即顯示底部狀態縮圖列，且右上角常駐關閉叉叉 */
 export function renderThumbBar(){
   const bar=$('thumbBar');if(!bar)return;
-  bar.style.display=state.queue.length>1?'flex':'none';
+  bar.style.display=state.queue.length>0?'flex':'none';
+  if(!state.queue.length){bar.innerHTML='';return;}
+
+  const cur=state.queue[state.activeIdx];
+  let metaHtml='';
+  if(cur&&cur.img){
+    const iw=cur.img.naturalWidth||cur.img.width,ih=cur.img.naturalHeight||cur.img.height;
+    metaHtml=`<span class="th-meta">${state.activeIdx+1}/${state.queue.length} · ${escHtml(cur.name.slice(0,26))} (${iw}×${ih})</span>`;
+  }
+
   bar.innerHTML=state.queue.map((it,i)=>`
     <div class="th-wrap">
-      <img class="th${i===state.activeIdx?' active':''}" src="${it.thumbUrl}" data-idx="${i}" title="${it.name}">
-      <span class="th-del" data-del="${i}">×</span>
+      <img class="th${i===state.activeIdx?' active':''}" src="${it.thumbUrl}" data-idx="${i}" title="${escHtml(it.name)}">
+      <span class="th-del" data-del="${i}" title="關閉此照片">×</span>
     </div>
-  `).join('');
+  `).join('')+metaHtml;
+
   bar.querySelectorAll('.th').forEach(el=>{
     el.onclick=()=>{
       state.activeIdx=parseInt(el.dataset.idx);
@@ -97,15 +130,31 @@ export function renderThumbBar(){
     el.onclick=e=>{
       e.stopPropagation();
       const idx=parseInt(el.dataset.del);
-      const rem=state.queue.splice(idx,1)[0];state.dataVer++;if(idx<state.activeIdx)state.activeIdx--;
+      const rem=state.queue.splice(idx,1)[0];
+      state.dataVer++;
+      if(idx<state.activeIdx)state.activeIdx--;
       const fx=p=>{const v=parseInt(p.expoSrcSelect);if(v===idx)p.expoSrcSelect='-1';else if(v>idx)p.expoSrcSelect=String(v-1);};
       state.queue.forEach(q=>{fx(q.params);q.masks.forEach(m=>fx(m.params));});
       if(rem&&rem.mips)rem.mips.forEach(c=>{if(c&&c!==rem.img)c.width=c.height=0;});
-      if(rem){rem.masks.forEach(freeMask);if(rem.thumbUrl)URL.revokeObjectURL(rem.thumbUrl);}
+      if(rem){rem.masks.forEach(freeMask);releaseItemUrls(rem);}
       if(state.activeIdx>=state.queue.length)state.activeIdx=Math.max(0,state.queue.length-1);
       state.activeMaskIdx=state.queue[state.activeIdx]&&state.queue[state.activeIdx].masks.length?0:-1;
       cancelCrop(true);scClear();
-      syncEmptyUI();renderThumbBar();renderMaskList();syncMaskUI();updateExpoDropdown();updateHistBtns();
+
+      if(!state.queue.length){
+        if(state.pickTarget)togglePickMode(state.pickTarget,document.querySelector('.picking-btn.on'));
+        if(state.splitMode){
+          state.splitMode=false;
+          $('tbSplit').classList.remove('on');
+          if($('splitBtn'))$('splitBtn').classList.remove('on');
+        }
+        state.maskEditMode=false;
+        state.frameFreeView=false;
+        state.frameGuides=null;
+        state.lastPreviewBase=null;
+      }
+
+      syncEmptyUI();renderThumbBar();renderMaskList();syncMaskUI();syncFrameUI();syncFrameDragState();updateExpoDropdown();updateHistBtns();
       if(state.queue.length){loadUI();scheduleOverlay();requestRender();}
       else{
         const canvas=$('stageCanvas'),overlay=$('overlayCanvas');
@@ -133,13 +182,15 @@ export async function handleFiles(fileList){
     if(!img||ver!==state.queueVer){URL.revokeObjectURL(url);continue;}
     state.queue.push({
       id:'img_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),
-      name:f.name,img,thumbUrl:url,params:defaults(),masks:[],hist:[],histIdx:-1
+      name:f.name,img,thumbUrl:url,
+      bgImg:null,bgUrl:'',bgName:'',_bgUrls:new Set(),
+      params:defaults(),masks:[],hist:[],histIdx:-1
     });
     state.activeIdx=state.queue.length-1;
     pushHist();
   }
   state.activeMaskIdx=-1;
-  syncEmptyUI();renderThumbBar();renderMaskList();syncMaskUI();updateExpoDropdown();loadUI();updateHistBtns();
+  syncEmptyUI();renderThumbBar();renderMaskList();syncMaskUI();syncFrameDragState();updateExpoDropdown();loadUI();updateHistBtns();
   state.zoomScale=1;state.panX=0;state.panY=0;updateCanvasTransform();
   requestRender();
   showTip(`已載入 ${batch.length} 張圖片`);
@@ -147,8 +198,10 @@ export async function handleFiles(fileList){
 
 /* ========== 復原 / 重做 (Undo / Redo) ========== */
 export function cloneSnapshot(it){
+  const bgRef=it.bgImg?{img:it.bgImg,url:it.bgUrl||'',name:it.bgName||''}:null;
   const s={
     params:JSON.parse(JSON.stringify(it.params)),
+    bgRef,
     masks:it.masks.map(m=>({
       id:m.id,name:m.name,protect:m.protect,invert:!!m.invert,activeCompIdx:m.activeCompIdx,
       params:JSON.parse(JSON.stringify(m.params)),
@@ -161,7 +214,11 @@ export function cloneSnapshot(it){
       })
     }))
   };
-  s.sig=JSON.stringify([s.params,s.masks.map(m=>[m.id,m.name,m.protect,m.invert,m.params,m.comps.map(c=>c.type==='brush'?[c.id,c.op,c.dv]:c)])]);
+  s.sig=JSON.stringify([
+    s.params,
+    bgRef?bgRef.url||bgRef.name:'',
+    s.masks.map(m=>[m.id,m.name,m.protect,m.invert,m.params,m.comps.map(c=>c.type==='brush'?[c.id,c.op,c.dv]:c)])
+  ]);
   return s;
 }
 
@@ -186,6 +243,11 @@ export function pushHist(){
 export async function applySnapshot(it,snap){
   updateHistBtns();
   it.params=JSON.parse(JSON.stringify(snap.params));
+  it.bgImg=snap.bgRef?snap.bgRef.img:null;
+  it.bgUrl=snap.bgRef?snap.bgRef.url:'';
+  it.bgName=snap.bgRef?snap.bgRef.name:'';
+  clearBgBlurCache();
+
   const tok=it._tok=(it._tok||0)+1;
   const nm=await Promise.all(snap.masks.map(async m=>{
     const comps=await Promise.all(m.comps.map(async c=>{
@@ -218,7 +280,7 @@ export function loadPresets(){
 
 export function refreshPresetSelect(){
   const sel=$('presetSelect'),ps=loadPresets(),keys=Object.keys(ps);
-  sel.innerHTML=keys.length?keys.map(k=>`<option value="${k}">${k}</option>`).join(''):'<option value="">(無預設)</option>';
+  sel.innerHTML=keys.length?keys.map(k=>`<option value="${escHtml(k)}">${escHtml(k)}</option>`).join(''):'<option value="">(無預設)</option>';
 }
 
 export function isPresetModalOpen(){
@@ -229,6 +291,19 @@ export function isPresetModalOpen(){
 export function closePresetModal(){
   const m=$('presetModal');
   if(m)m.classList.remove('open');
+}
+
+function keepFrameAndGeo(p){
+  return{
+    flipH:p.flipH,flipV:p.flipV,cropRect:p.cropRect,rotationSlider:p.rotationSlider,
+    canvasRatioSelect:p.canvasRatioSelect,fitModeSelect:p.fitModeSelect,
+    frameImgScaleSlider:p.frameImgScaleSlider,frameOffX:p.frameOffX,frameOffY:p.frameOffY,frameSnap:p.frameSnap,
+    frameSizeSlider:p.frameSizeSlider,frameRadiusSlider:p.frameRadiusSlider,
+    frameShadowSlider:p.frameShadowSlider,shadowBlurSlider:p.shadowBlurSlider,
+    shadowDistSlider:p.shadowDistSlider,shadowAngleSlider:p.shadowAngleSlider,shadowColor:p.shadowColor,
+    frameColorSelect:p.frameColorSelect,bgCustomColor:p.bgCustomColor,bgBlurSlider:p.bgBlurSlider,
+    paletteStripSelect:p.paletteStripSelect,posterTitle:p.posterTitle,posterSub:p.posterSub
+  };
 }
 
 export function initStorage(){
@@ -262,6 +337,54 @@ export function initStorage(){
   };
 
   $('fileInput').onchange=e=>{handleFiles(e.target.files);e.target.value='';};
+
+  /* 上傳與清除自訂模糊背景圖 */
+  if($('bgFileInput')){
+    $('bgFileInput').onchange=async e=>{
+      const f=e.target.files&&e.target.files[0];
+      e.target.value='';
+      if(!f||!f.type.startsWith('image/'))return;
+      const it=state.queue[state.activeIdx];
+      if(!it){showTip('請先上傳主要照片');return;}
+      const url=URL.createObjectURL(f);
+      const img=await new Promise(res=>{
+        const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src=url;
+      });
+      if(!img){URL.revokeObjectURL(url);showTip('背景圖片載入失敗');return;}
+      const curIt=state.queue[state.activeIdx];
+      if(!curIt){URL.revokeObjectURL(url);return;}
+      if(!curIt._bgUrls)curIt._bgUrls=new Set();
+      curIt._bgUrls.add(url);
+      curIt.bgImg=img;
+      curIt.bgUrl=url;
+      curIt.bgName=f.name;
+      curIt.params.frameColorSelect='blur';
+      clearBgBlurCache();
+      loadUI();
+      requestRender();
+      pushHist();
+      haptic(8);
+      const P=curIt.params;
+      const coversFull=(P.canvasRatioSelect||'original')==='original'&&(P.frameSizeSlider||0)===0&&(P.frameImgScaleSlider??100)>=100&&Math.abs(P.frameOffX||0)<1e-4&&Math.abs(P.frameOffY||0)<1e-4;
+      showTip('🖼 已載入背景圖：'+f.name+(coversFull?'（增加邊界寬度或切換畫布比例即可顯露背景）':''),3200);
+    };
+  }
+  if($('clearBgImgBtn')){
+    $('clearBgImgBtn').onclick=()=>{
+      const it=state.queue[state.activeIdx];
+      if(!it||!it.bgImg)return;
+      it.bgImg=null;
+      it.bgUrl='';
+      it.bgName='';
+      clearBgBlurCache();
+      loadUI();
+      requestRender();
+      pushHist();
+      haptic();
+      showTip('已改回使用當前作品作為模糊背景');
+    };
+  }
+
   wrap.addEventListener('dragover',e=>{e.preventDefault();wrap.classList.add('dragover');});
   wrap.addEventListener('dragleave',()=>wrap.classList.remove('dragover'));
   wrap.addEventListener('drop',e=>{e.preventDefault();wrap.classList.remove('dragover');if(e.dataTransfer.files)handleFiles(e.dataTransfer.files);});
@@ -269,23 +392,23 @@ export function initStorage(){
   $('undoBtn').onclick=()=>{const it=state.queue[state.activeIdx];if(!it||it.histIdx<=0)return;it.histIdx--;haptic();applySnapshot(it,it.hist[it.histIdx]);};
   $('redoBtn').onclick=()=>{const it=state.queue[state.activeIdx];if(!it||it.histIdx>=it.hist.length-1)return;it.histIdx++;haptic();applySnapshot(it,it.hist[it.histIdx]);};
 
-  /* 碎片種子、隨機重構與微調變體 */
-  $('seedBtn').onclick=()=>{const p=getCurrentParams();p.shatterSeed=Math.random();requestRender();pushHist();haptic();};
+  /* 碎片種子（位於「解構與對稱」區塊）、隨機重構與微調變體 */
+  $('seedBtn').onclick=()=>{const p=getCurrentParams();p.shatterSeed=Math.random();requestRender();pushHist();haptic();showTip('🔀 已更換隨機碎片種子');};
   $('lockSeedBtn').onclick=()=>{
     state.seedLocked=!state.seedLocked;
-    $('lockSeedBtn').innerText=state.seedLocked?'🔒 種子已鎖定':'🔓 鎖定種子';
+    $('lockSeedBtn').innerText=state.seedLocked?'🔒 碎片種子已鎖定':'🔓 鎖定碎片種子';
     $('lockSeedBtn').classList.toggle('on',state.seedLocked);
+    haptic();
   };
 
   $('randomBtn').onclick=()=>{
     if(!state.queue[state.activeIdx])return;
     const p=getCurrentParams(),amt=(parseInt($('diffSlider').value)||50)/100;
     const oldSeed=p.shatterSeed;
-    const keep={flipH:p.flipH,flipV:p.flipV,cropRect:p.cropRect,rotationSlider:p.rotationSlider,
-      orderSelect:p.orderSelect,noiseSlider:p.noiseSlider,asciiText:p.asciiText,expoSrcSelect:p.expoSrcSelect,
-      frameSizeSlider:p.frameSizeSlider,frameStyleSelect:p.frameStyleSelect,frameColorSelect:p.frameColorSelect,
-      frameRadiusSlider:p.frameRadiusSlider,frameShadowSlider:p.frameShadowSlider,paletteStripSelect:p.paletteStripSelect,
-      posterTitle:p.posterTitle,posterSub:p.posterSub};
+    const keep={
+      ...keepFrameAndGeo(p),
+      orderSelect:p.orderSelect,noiseSlider:p.noiseSlider,asciiText:p.asciiText,expoSrcSelect:p.expoSrcSelect
+    };
     Object.assign(p,defaults(),keep);
     p.shatterSeed=state.seedLocked?oldSeed:Math.random();
 
@@ -339,17 +462,14 @@ export function initStorage(){
       if(!state.queue[state.activeIdx]){showTip('請先上傳圖片或載入範例圖');return;}
       const r=RECIPES[btn.dataset.recipe];if(!r)return;
       const p=getCurrentParams();
-      const keep={flipH:p.flipH,flipV:p.flipV,cropRect:p.cropRect,rotationSlider:p.rotationSlider,
-        frameSizeSlider:p.frameSizeSlider,frameStyleSelect:p.frameStyleSelect,frameColorSelect:p.frameColorSelect,
-        frameRadiusSlider:p.frameRadiusSlider,frameShadowSlider:p.frameShadowSlider,paletteStripSelect:p.paletteStripSelect,
-        posterTitle:p.posterTitle,posterSub:p.posterSub};
+      const keep=keepFrameAndGeo(p);
       Object.assign(p,defaults(),keep,r);
       loadUI();requestRender();pushHist();haptic(8);
       showTip('已套用配方：'+btn.innerText);
     };
   });
 
-  /* 預設 Modal 與 CRUD */
+  /* 預設 Modal 與 CRUD（相容既有 art_deconstruct_v10_presets） */
   $('savePresetBtn').onclick=()=>{
     if(!state.queue[state.activeIdx])return;
     pInput.value='我的風格 '+(Object.keys(loadPresets()).length+1);
@@ -377,8 +497,9 @@ export function initStorage(){
     const k=$('presetSelect').value,ps=loadPresets();
     if(!k||!ps[k])return;
     const p=getCurrentParams(),pp=JSON.parse(JSON.stringify(ps[k]));
-    delete pp.expoSrcSelect;delete pp.diffSlider;
-    Object.assign(p,pp);
+    ['expoSrcSelect','diffSlider','frameStyleSelect','igPaddingSlider'].forEach(key=>delete pp[key]);
+    const geoKeep={flipH:p.flipH,flipV:p.flipV,cropRect:p.cropRect,rotationSlider:p.rotationSlider,expoSrcSelect:p.expoSrcSelect};
+    Object.assign(p,defaults(),geoKeep,pp);
     loadUI();requestRender();pushHist();haptic();
     showTip('已套用預設：'+k);
   };
@@ -405,8 +526,17 @@ export function initStorage(){
   };
   $('applyAllBtn').onclick=()=>{
     if(state.queue.length<2){showTip('只有一張圖片');return;}
-    const src=copyP(true),cur=state.activeIdx;
-    state.queue.forEach((q,i)=>{if(i===cur)return;Object.assign(q.params,JSON.parse(JSON.stringify(src)));state.activeIdx=i;pushHist();});
+    const cur=state.activeIdx,srcIt=state.queue[cur],src=copyP(true);
+    state.queue.forEach((q,i)=>{
+      if(i===cur)return;
+      Object.assign(q.params,JSON.parse(JSON.stringify(src)));
+      if(srcIt.bgImg){
+        if(!q._bgUrls)q._bgUrls=new Set();
+        if(srcIt.bgUrl)q._bgUrls.add(srcIt.bgUrl);
+        q.bgImg=srcIt.bgImg;q.bgUrl=srcIt.bgUrl;q.bgName=srcIt.bgName;
+      }
+      state.activeIdx=i;pushHist();
+    });
     state.activeIdx=cur;updateHistBtns();showTip(`已套用至其他 ${state.queue.length-1} 張圖片`);haptic();
   };
 }

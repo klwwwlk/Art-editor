@@ -6,25 +6,26 @@
 <meta name="theme-color" content="#141418">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Art Deconstruct Engine Pro v12.0 — Studio FX, Masking & IG Export</title>
+<title>Art-editor v13 — Art Deconstruct Studio, Masking &amp; IG Export</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./css/style.css?v=12.0.0">
+<link rel="stylesheet" href="./css/style.css?v=13.0.0">
 </head>
 <body>
 <div class="app">
   <header class="topbar">
-    <div class="brand"><div class="logo">A</div><div class="bt"><h1>ART DECONSTRUCT v12</h1><div class="sub">Generative FX, Masking & IG Studio</div></div></div>
+    <div class="brand"><div class="logo">A</div><div class="bt"><h1>Art-editor v13</h1><div class="sub">Generative FX, Masking &amp; IG Frame Studio</div></div></div>
     <div class="tb-actions">
       <label class="btn tbtn" for="fileInput" title="上傳圖片 (Ctrl+O，最多20張)">📁<span class="tl">上傳</span></label>
       <input type="file" id="fileInput" accept="image/*" multiple>
+      <input type="file" id="bgFileInput" accept="image/*">
       <button class="tbtn" id="tbUndo" title="復原 (Ctrl+Z)" disabled>↩</button>
       <button class="tbtn" id="tbRedo" title="重做 (Ctrl+Y)" disabled>↪</button>
       <button class="tbtn" id="tbHist" title="即時 RGB 直方圖">📊</button>
       <button class="tbtn" id="tbSplit" title="左右分割前後對比">◧</button>
       <button class="tbtn" id="tbCompare" title="按住比較原圖 ( \ 鍵 )">👁<span class="tl">原圖</span></button>
-      <button class="tbtn pri" id="tbExport" title="匯出 (Ctrl+S)">💾<span class="tl">匯出</span></button>
+      <button class="tbtn pri" id="tbExport" title="畫框排版與匯出 (Ctrl+S)">💾<span class="tl">匯出</span></button>
     </div>
   </header>
   <div class="workspace">
@@ -37,8 +38,8 @@
         <!-- 尚未載入圖片時的互動引導 -->
         <div class="empty-hero" id="emptyHero">
           <div class="empty-icon">🎨</div>
-          <h2>Art Deconstruct Pro v12</h2>
-          <p>支援分層遮色片、長虹玻璃、油畫筆觸、安迪沃荷普普格、半調網屏、藝廊畫框與 IG 1440px 超採樣匯出。</p>
+          <h2>Art-editor v13</h2>
+          <p>支援分層遮色片、長虹玻璃、油畫筆觸、自由拖曳吸附畫框、五維立體陰影、自訂模糊背景與 IG 1440px 超採樣匯出。</p>
           <div class="empty-btns">
             <label class="btn pri" for="fileInput">📁 選擇照片開始創作</label>
             <button id="loadDemoBtn" class="acc2">✨ 載入範例藝術圖試玩</button>
@@ -61,6 +62,13 @@
           <button class="mf-btn" id="mfErase">🧽 擦除</button>
           <button class="mf-btn on" id="mfRed" title="切換紅色覆蓋">🔴</button>
           <button class="mf-btn" id="mfExit" title="退出遮色片">✔ 完成</button>
+        </div>
+
+        <!-- 全螢幕畫框拖動定位懸浮快選列 -->
+        <div class="mask-float" id="frameFloat">
+          <button class="mf-btn on" id="ffSnap" title="切換自動吸附">🧲 吸附</button>
+          <button class="mf-btn" id="ffCenter" title="一鍵置中">🎯 置中</button>
+          <button class="mf-btn pri" id="ffDone" title="返回畫框與匯出面板">✔ 完成</button>
         </div>
 
         <div class="zoom-controls">
@@ -100,6 +108,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/main.js?v=12.0.0"></script>
+<script type="module" src="./js/main.js?v=13.0.0"></script>
 </body>
 </html>

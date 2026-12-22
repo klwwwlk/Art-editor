@@ -4,21 +4,28 @@ import {
   MAX_PIXELS,
   SCMAX,
   SKIPK
-} from './config.js?v=12.0.0';
-import { state, defaults } from './state.js?v=12.0.0';
-import { $, makeWorkCanvas, cloneCanvas } from './utils.js?v=12.0.0';
+} from './config.js?v=13.0.0';
+import { state, defaults } from './state.js?v=13.0.0';
+import { $, cloneCanvas } from './utils.js?v=12.0.0';
 import { applyGeometryStage } from './stages/geometry.js?v=12.0.0';
 import { applyColorStage, applyProStage } from './stages/color.js?v=12.0.0';
 import { applyStylizeStage } from './stages/stylize.js?v=12.0.0';
 import { applyGlitchStage } from './stages/glitch.js?v=12.0.0';
-import { applyTextureStage, applyFrameStage } from './stages/texture_frame.js?v=12.0.0';
-import { rawDims, buildOrientedBase } from './storage.js?v=12.0.0';
-import { evaluateMaskAlpha, scheduleOverlay } from './masking.js?v=12.0.0';
-import { updateCropDOM, updateSplitDOM, updatePin } from './viewport.js?v=12.0.0';
+import {
+  applyTextureStage,
+  applyFrameStage,
+  getCanvasAspect,
+  clearBgBlurCache
+} from './stages/texture_frame.js?v=13.0.0';
+import { rawDims, buildOrientedBase } from './storage.js?v=13.0.0';
+import { evaluateMaskAlpha, scheduleOverlay } from './masking.js?v=13.0.0';
+import { updateCropDOM, updateSplitDOM, updatePin } from './viewport.js?v=13.0.0';
 
 /* ========== 效果順序總管、LRU 快取與分層遮色片合成 ========== */
 const SC=[];
 const SCUSE=new Set();
+const SKIP_SET=new Set(SKIPK);
+let _neutralMaskSig=null;
 
 export function scGet(k){
   const i=SC.findIndex(e=>e.k===k);
@@ -44,15 +51,19 @@ export function scPut(k,c){
 export function scClear(){
   SC.forEach(e=>{e.c.width=e.c.height=0;});
   SC.length=0;
+  clearBgBlurCache();
 }
 
-export const sigOf=p=>JSON.stringify(p,(k,v)=>SKIPK.includes(k)?undefined:v);
+export const sigOf=p=>JSON.stringify(p,(k,v)=>SKIP_SET.has(k)?undefined:v);
+const sigNoSeed=p=>JSON.stringify(p,(k,v)=>(k==='shatterSeed'||SKIP_SET.has(k))?undefined:v);
 
 export function maskNeutral(p){
-  const d=defaults();
-  d.noiseSlider=0;
-  d.shatterSeed=p.shatterSeed;
-  return sigOf(p)===sigOf(d);
+  if(_neutralMaskSig===null){
+    const d=defaults();
+    d.noiseSlider=0;
+    _neutralMaskSig=sigNoSeed(d);
+  }
+  return sigNoSeed(p)===_neutralMaskSig;
 }
 
 export function runOrderedStages(base,p,{rk=state.RK,isMobile=IS_MOBILE,queue=state.queue}={}){
@@ -82,7 +93,28 @@ export function runOrderedStages(base,p,{rk=state.RK,isMobile=IS_MOBILE,queue=st
   return cur;
 }
 
-export function renderFullComposition(it,w,h,cache){
+export function computePreviewCanvasDims(artW,artH,p){
+  if(state.maskEditMode||state.cropping)return[artW,artH];
+  const r=p?.canvasRatioSelect||'original';
+  if(r==='original')return[artW,artH];
+  const aspect=getCanvasAspect(artW,artH,p);
+  const longSide=Math.max(artW,artH);
+  let cw,ch;
+  if(aspect>=1){
+    cw=longSide;ch=Math.max(1,Math.round(longSide/aspect));
+  }else{
+    ch=longSide;cw=Math.max(1,Math.round(longSide*aspect));
+  }
+  if(cw*ch>MAX_PIXELS){
+    const k=Math.sqrt(MAX_PIXELS/(cw*ch));
+    cw=Math.max(1,Math.round(cw*k));
+    ch=Math.max(1,Math.round(ch*k));
+  }
+  return[cw,ch];
+}
+
+/* renderArtworkOnly: 只計算濾鏡與遮色片（不含畫框），供高解析超採樣匯出與預覽共用 */
+export function renderArtworkOnly(it,w,h,cache){
   SCUSE.clear();
   const rk=Math.max(w,h)/1440;
   state.RK=rk;
@@ -91,7 +123,7 @@ export function renderFullComposition(it,w,h,cache){
   let base=cache&&scGet('B'+bk);
   if(!base){base=buildOrientedBase(it,w,h);if(cache)scPut('B'+bk,base);}
   if(cache)state.lastPreviewBase=base;
-  if(cache&&state.comparing)return base; // 匯出時絕不誤出原圖
+  if(cache&&state.comparing)return{art:base,base};
 
   const gk='G'+bk+'|'+sigOf(P)+'|'+state.dataVer;
   let g=cache&&scGet(gk);
@@ -100,11 +132,16 @@ export function renderFullComposition(it,w,h,cache){
     if(g===base){if(!cache)g=cloneCanvas(base);}
     else if(cache)scPut(gk,g);
   }
-  let comp=cloneCanvas(g),cctx=comp.getContext('2d');
+
+  let comp=g,compOwned=!cache&&g!==base;
   let acc='';
   for(const pass of[false,true])for(const m of it.masks){
     if(!!m.protect!==pass||maskNeutral(m.params))continue;
     const alphaC=evaluateMaskAlpha(m,w,h,base,bk);if(!alphaC)continue;
+    if(!compOwned){
+      comp=cloneCanvas(comp);
+      compOwned=true;
+    }
     const inp=pass?base:comp,sg=sigOf(m.params);
     const key=pass?'P'+bk+'|'+sg+'|'+state.dataVer:'U'+gk+'|'+acc+'|'+sg;
     let lo=cache&&scGet(key);
@@ -114,39 +151,61 @@ export function renderFullComposition(it,w,h,cache){
     }
     const t=cloneCanvas(lo),tx=t.getContext('2d');
     tx.globalCompositeOperation='destination-in';tx.drawImage(alphaC,0,0,w,h);
-    cctx.drawImage(t,0,0);t.width=t.height=0;
+    comp.getContext('2d').drawImage(t,0,0);
+    t.width=t.height=0;
     if(!cache&&lo!==inp){lo.width=lo.height=0;}
     if(!pass)acc+=m.id+':'+m._v+':'+sg+';';
   }
 
-  // 遮色片編輯時暫時隱藏畫框確保筆刷座標 1:1 對齊，離開編輯或匯出時自動套用藝廊畫框
-  if(!state.maskEditMode||!cache){
-    const framed=applyFrameStage(comp,P,{rk});
-    if(framed!==comp){comp.width=comp.height=0;comp=framed;}
-  }
-
-  // 分割對比模式（僅預覽）
-  if(cache&&state.splitMode&&!state.maskEditMode&&!state.cropping){
-    const sx=Math.round(w*state.splitPos);
-    const sp=cloneCanvas(comp),spCtx=sp.getContext('2d');
-    spCtx.save();spCtx.beginPath();spCtx.rect(0,0,sx,h);spCtx.clip();
-    spCtx.drawImage(base,0,0,w,h);spCtx.restore();
-    comp.width=comp.height=0;comp=sp;
-  }
-
   if(!cache){
-    base.width=base.height=0;g.width=g.height=0;
+    if(!compOwned)comp=cloneCanvas(comp);
+    base.width=base.height=0;
+    if(g!==comp)g.width=g.height=0;
     const k=w+'x'+h;
     for(const m of it.masks)if(m._cs){
       for(const mk in m._cs)if(mk.startsWith(k)){
         m._cs[mk].width=m._cs[mk].height=0;delete m._cs[mk];
       }
     }
+    return{art:comp,base:null};
   }
-  return comp;
+  return{art:comp,base};
 }
 
-/* ========== 即時預覽渲染與直方圖 ========== */
+export function renderFullComposition(it,w,h,cache,targetCanvasDims=null){
+  const P=it.params;
+  const{art,base}=renderArtworkOnly(it,w,h,cache);
+  let out=art;
+
+  // 遮色片編輯或裁切時暫時隱藏畫框確保座標 1:1 對齊；一般預覽與匯出皆完整套用畫框排版
+  const applyFrame=(!state.maskEditMode&&!state.cropping)||!cache;
+  const[cw,ch]=targetCanvasDims||(applyFrame?computePreviewCanvasDims(w,h,P):[w,h]);
+  const frameRk=Math.max(cw,ch)/1440;
+
+  if(applyFrame){
+    const framed=applyFrameStage(out,P,{cw,ch,rk:frameRk,bgImg:it.bgImg||null,cache});
+    if(framed!==out){
+      if(!out._cached)out.width=out.height=0;
+      out=framed;
+    }
+  }
+
+  // 分割對比模式（僅預覽，左右原圖與效果皆套用相同畫框定位，100% 像素對齊）
+  if(cache&&state.splitMode&&!state.maskEditMode&&!state.cropping&&base){
+    const sx=Math.round(out.width*state.splitPos);
+    const sp=cloneCanvas(out),spCtx=sp.getContext('2d');
+    const baseFramed=applyFrame?applyFrameStage(base,P,{cw,ch,rk:frameRk,bgImg:it.bgImg||null,cache:false}):base;
+    spCtx.save();spCtx.beginPath();spCtx.rect(0,0,sx,out.height);spCtx.clip();
+    spCtx.drawImage(baseFramed,0,0,out.width,out.height);spCtx.restore();
+    if(baseFramed!==base&&!baseFramed._cached)baseFramed.width=baseFramed.height=0;
+    if(!out._cached)out.width=out.height=0;
+    out=sp;
+  }
+
+  return out;
+}
+
+/* ========== 即時預覽渲染與零 GC 直方圖 ========== */
 export function fitCanvas(){
   const canvas=$('stageCanvas'),overlay=$('overlayCanvas'),wrap=$('canvasWrapper');
   const w=canvas.width,h=canvas.height;if(!w||!h)return;
@@ -155,16 +214,23 @@ export function fitCanvas(){
   canvas.style.width=cw;canvas.style.height=ch;overlay.style.width=cw;overlay.style.height=ch;
 }
 
+let _histScratch=null,_histCtx=null;
 export function drawHistogram(){
   const canvas=$('stageCanvas');
   if(!state.showHist||!canvas.width||!canvas.height)return;
   const hc=$('histCanvas'),hctx=hc.getContext('2d');
   const w=hc.width,h=hc.height;
   const sw=Math.min(160,canvas.width),sh=Math.min(120,canvas.height);
-  const tmp=makeWorkCanvas(sw,sh),tctx=tmp.getContext('2d');
-  tctx.drawImage(canvas,0,0,sw,sh);
-  const d=tctx.getImageData(0,0,sw,sh).data;
-  tmp.width=tmp.height=0;
+  if(!_histScratch){
+    _histScratch=document.createElement('canvas');
+    _histCtx=_histScratch.getContext('2d',{willReadFrequently:true});
+  }
+  if(_histScratch.width!==sw||_histScratch.height!==sh){
+    _histScratch.width=sw;_histScratch.height=sh;
+  }
+  _histCtx.clearRect(0,0,sw,sh);
+  _histCtx.drawImage(canvas,0,0,sw,sh);
+  const d=_histCtx.getImageData(0,0,sw,sh).data;
 
   const bins=64,rH=new Uint32Array(bins),gH=new Uint32Array(bins),bH=new Uint32Array(bins);
   for(let i=0;i<d.length;i+=4){
@@ -200,10 +266,11 @@ export function renderPreview(fast){
   if(rw*scale*rh*scale>MAX_PIXELS)scale=Math.min(scale,Math.sqrt(MAX_PIXELS/(rw*rh)));
   const pw=Math.max(1,Math.round(rw*scale)),ph=Math.max(1,Math.round(rh*scale));
   const out=renderFullComposition(it,pw,ph,true);
-  if(canvas.width!==pw)canvas.width=pw;
-  if(canvas.height!==ph)canvas.height=ph;
+  const ow=out.width,oh=out.height;
+  if(canvas.width!==ow)canvas.width=ow;
+  if(canvas.height!==oh)canvas.height=oh;
   const ctx=canvas.getContext('2d');
-  ctx.clearRect(0,0,pw,ph);ctx.drawImage(out,0,0);
+  ctx.clearRect(0,0,ow,oh);ctx.drawImage(out,0,0);
   if(!out._cached){out.width=0;out.height=0;}
   fitCanvas();
   if(state.cropping)updateCropDOM();

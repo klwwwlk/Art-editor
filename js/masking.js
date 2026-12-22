@@ -1,5 +1,5 @@
-import { IS_MOBILE } from './config.js?v=12.0.0';
-import { state, defaults } from './state.js?v=12.0.0';
+import { IS_MOBILE } from './config.js?v=13.0.0';
+import { state, defaults } from './state.js?v=13.0.0';
 import {
   $,
   haptic,
@@ -7,10 +7,17 @@ import {
   cloneCanvas,
   rgbToHsl
 } from './utils.js?v=12.0.0';
-import { rawDims, pushHist } from './storage.js?v=12.0.0';
-import { requestRender } from './pipeline.js?v=12.0.0';
-import { cancelCrop, toggleSplitMode, togglePickMode, updatePin } from './viewport.js?v=12.0.0';
-import { loadUI, saveUI, updateBadge } from './ui.js?v=12.0.0';
+import { rawDims, pushHist } from './storage.js?v=13.0.0';
+import { requestRender } from './pipeline.js?v=13.0.0';
+import {
+  cancelCrop,
+  toggleSplitMode,
+  togglePickMode,
+  updatePin,
+  drawFrameGuides,
+  syncFrameDragState
+} from './viewport.js?v=13.0.0';
+import { loadUI, saveUI, updateBadge, syncFrameUI } from './ui.js?v=13.0.0';
 
 /* ========== Lightroom 級別分層遮色片系統（含亮度遮色片與雙指防誤觸） ========== */
 let dragMode=null,lastPt=null,startPt=null,origComp=null,brushBackup=null,brushCompRef=null;
@@ -345,7 +352,10 @@ export function drawOverlay(){
   octx.clearRect(0,0,cw,ch);
 
   const m=state.maskEditMode?activeMask():null;
-  if(!m)return;
+  if(!m){
+    drawFrameGuides(octx,cw,ch);
+    return;
+  }
 
   if($('showRedOverlay').checked){
     const alphaMc=evaluateMaskAlpha(m,cw,ch,state.lastPreviewBase,'ov');
@@ -427,8 +437,10 @@ export function initMasking(){
     cancelCrop(true);
     if(state.splitMode)toggleSplitMode();
     if(state.pickTarget)togglePickMode(state.pickTarget,document.querySelector('.picking-btn.on'));
+    if(state.frameFreeView)state.frameFreeView=false;
     state.maskEditMode=!state.maskEditMode;
     if(state.maskEditMode&&state.queue[state.activeIdx].masks.length>0&&state.activeMaskIdx<0)state.activeMaskIdx=0;
+    syncFrameUI();syncFrameDragState();
     renderMaskList();syncMaskUI();loadUI();scheduleOverlay();requestRender();haptic();
   };
   $('mfBrush').onclick=()=>{state.brushToolMode='add';syncMaskUI();haptic();};
@@ -573,6 +585,15 @@ export function initMasking(){
         $('colorIsoHueSlider').value=hv;updateBadge('colorIsoHue',hv);
         if(parseInt($('colorIsoSlider').value)===0){$('colorIsoSlider').value=85;updateBadge('colorIso',85);}
         saveUI();togglePickMode('color',$('colorPickBtn'));requestRender();pushHist();haptic();
+      }else if(state.pickTarget==='bgColor'){
+        const sx=Math.min(canvas.width-1,Math.max(0,Math.floor(p.x*canvas.width)));
+        const sy=Math.min(canvas.height-1,Math.max(0,Math.floor(p.y*canvas.height)));
+        const d=canvas.getContext('2d').getImageData(sx,sy,1,1).data;
+        const hex='#'+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,'0')).join('');
+        it.params.frameColorSelect='custom';
+        it.params.bgCustomColor=hex;
+        togglePickMode('bgColor',$('bgPickCanvasBtn'));
+        loadUI();requestRender();pushHist();haptic();
       }else{
         const cx=Math.round(p.x*100),cy=Math.round(p.y*100);
         $(state.pickTarget+'CxSlider').value=cx;updateBadge(state.pickTarget+'Cx',cx);

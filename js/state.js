@@ -3,7 +3,7 @@ import {
   SELECTS,
   SLIDER_DEF,
   EXPORT_ONLY_SLIDERS
-} from './config.js?v=12.0.0';
+} from './config.js?v=13.0.0';
 
 /* ========== 共享可變狀態（單一 state 物件避免 ES Modules export let 不可重賦值） ========== */
 export const state={
@@ -40,7 +40,10 @@ export const state={
   savedCropBackup:null,
   paramClip:null,
   lastOvZoom:1,
-  currentPanelIdx:-1
+  currentPanelIdx:-1,
+  frameFreeView:false,
+  showFrameGuides:false,
+  frameGuides:null
 };
 
 export function getNewCurvesObj(){
@@ -59,6 +62,11 @@ export function defaults(){
     cropRect:null,
     shatterSeed:Math.random(),
     asciiText:'a',
+    frameOffX:0,
+    frameOffY:0,
+    frameSnap:true,
+    bgCustomColor:'#2a2a35',
+    shadowColor:'#000000',
     posterTitle:'',
     posterSub:'',
     curves:getNewCurvesObj()
