@@ -7,7 +7,7 @@ import {
   cloneCanvas,
   rgbToHsl
 } from './utils.js?v=12.0.0';
-import { rawDims, pushHist } from './storage.js?v=13.0.0';
+import { rawDims, pushHist, syncBottomStrip } from './storage.js?v=13.0.0';
 import { requestRender } from './pipeline.js?v=13.0.0';
 import {
   cancelCrop,
@@ -284,6 +284,7 @@ export function syncMaskUI(){
     $('mfBrush').classList.toggle('on',state.brushToolMode==='add');
     $('mfErase').classList.toggle('on',state.brushToolMode==='sub');
     $('mfRed').classList.toggle('on',$('showRedOverlay').checked);
+    syncBottomStrip();
   }
   if(!state.maskEditMode||!m){
     editArea.style.display='none';
@@ -409,11 +410,23 @@ export function drawOverlay(){
       octx.strokeStyle=idx===0?'#fff':'#111';octx.stroke();
     });
   }else if(c.type==='brush'&&state.brushCursor){
-    const r=(parseInt($('brushSize').value)||44)*0.5;
-    octx.beginPath();octx.arc(state.brushCursor.x*cw,state.brushCursor.y*ch,r,0,Math.PI*2);
+    const rawSz=parseInt($('brushSize').value,10);
+    const rawF=parseInt($('brushFeather').value,10);
+    const r=(Number.isFinite(rawSz)?rawSz:44)*0.5;
+    const f=(Number.isFinite(rawF)?rawF:35)/100;
+    const bx=state.brushCursor.x*cw,by=state.brushCursor.y*ch;
+    octx.beginPath();octx.arc(bx,by,r,0,Math.PI*2);
     octx.strokeStyle='rgba(255,255,255,0.95)';octx.stroke();
-    octx.beginPath();octx.arc(state.brushCursor.x*cw,state.brushCursor.y*ch,Math.max(1,r-1.5*invZ),0,Math.PI*2);
+    octx.beginPath();octx.arc(bx,by,Math.max(1,r-1.5*invZ),0,Math.PI*2);
     octx.strokeStyle='rgba(0,0,0,0.75)';octx.stroke();
+    if(f>0.05){
+      const innerR=Math.max(1,r*Math.max(0.03,(1-f)*0.92));
+      octx.save();
+      octx.setLineDash([3*invZ,3*invZ]);
+      octx.strokeStyle='rgba(255,255,255,0.62)';
+      octx.beginPath();octx.arc(bx,by,innerR,0,Math.PI*2);octx.stroke();
+      octx.restore();
+    }
   }
   octx.restore();
 }
@@ -509,26 +522,47 @@ export function initMasking(){
     const bw=c.canvas.width,bh=c.canvas.height;
     const bctx=c.canvas.getContext('2d');
     const dispW=Math.max(1,canvas.clientWidth);
-    const r=(parseInt($('brushSize').value)||44)*0.5*(bw/dispW);
-    const flow=(parseInt($('brushFlow').value)||65)/100;
-    const feather=(parseInt($('brushFeather').value)||35)/100;
+    const rawSize=parseInt($('brushSize').value,10);
+    const rawFlow=parseInt($('brushFlow').value,10);
+    const rawFeather=parseInt($('brushFeather').value,10);
+    const brushSize=Number.isFinite(rawSize)?rawSize:44;
+    const flow=(Number.isFinite(rawFlow)?rawFlow:65)/100;
+    const feather=(Number.isFinite(rawFeather)?rawFeather:35)/100;
+    const r=Math.max(1,brushSize*0.5*(bw/dispW));
     const cx=nx*bw,cy=ny*bh;
 
     bctx.save();
     bctx.globalCompositeOperation=state.brushToolMode==='sub'?'destination-out':'source-over';
-    const g=bctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(1,r));
-    const inner=Math.max(0,1-feather);
-    g.addColorStop(0,`rgba(255,255,255,${flow})`);
-    g.addColorStop(inner,`rgba(255,255,255,${flow})`);
-    g.addColorStop(1,'rgba(255,255,255,0)');
+    const g=bctx.createRadialGradient(cx,cy,0,cx,cy,r);
+    if(feather<=0.01){
+      g.addColorStop(0,`rgba(255,255,255,${flow})`);
+      g.addColorStop(0.96,`rgba(255,255,255,${flow})`);
+      g.addColorStop(1,'rgba(255,255,255,0)');
+    }else{
+      // 多段平滑冪次曲線衰減，避免拖曳筆畫時外圈羽化區被重複疊加壓硬
+      const inner=Math.max(0,(1-feather)*0.92);
+      const exp=1+feather*1.25;
+      g.addColorStop(0,`rgba(255,255,255,${flow})`);
+      if(inner>0.01)g.addColorStop(inner,`rgba(255,255,255,${flow})`);
+      const steps=5;
+      for(let i=1;i<steps;i++){
+        const t=i/steps;
+        const stop=inner+(1-inner)*t;
+        const a=flow*Math.pow(1-t,exp);
+        g.addColorStop(stop,`rgba(255,255,255,${a.toFixed(4)})`);
+      }
+      g.addColorStop(1,'rgba(255,255,255,0)');
+    }
     bctx.fillStyle=g;
-    bctx.beginPath();bctx.arc(cx,cy,Math.max(1,r),0,Math.PI*2);bctx.fill();
+    bctx.beginPath();bctx.arc(cx,cy,r,0,Math.PI*2);bctx.fill();
     bctx.restore();
   }
 
   function strokeLine(c,p0,p1){
+    const rawSize=parseInt($('brushSize').value,10);
+    const brushSize=Number.isFinite(rawSize)?rawSize:44;
     const dist=Math.hypot((p1.x-p0.x)*canvas.clientWidth,(p1.y-p0.y)*canvas.clientHeight);
-    const step=Math.max(1.5,(parseInt($('brushSize').value)||44)*0.12);
+    const step=Math.max(2,brushSize*0.18);
     const n=Math.max(1,Math.ceil(dist/step));
     for(let i=1;i<=n;i++){
       const t=i/n;

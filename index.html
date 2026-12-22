@@ -56,28 +56,28 @@
         </div>
         <div class="crop" id="cropOverlay"><div class="ch tl"></div><div class="ch tr"></div><div class="ch bl"></div><div class="ch br"></div></div>
 
-        <!-- 遮色片模式畫布懸浮快選列（安卓單手操作神器） -->
-        <div class="mask-float" id="maskFloat">
-          <button class="mf-btn on" id="mfBrush">🖌 繪製</button>
-          <button class="mf-btn" id="mfErase">🧽 擦除</button>
-          <button class="mf-btn on" id="mfRed" title="切換紅色覆蓋">🔴</button>
-          <button class="mf-btn" id="mfExit" title="退出遮色片">✔ 完成</button>
-        </div>
-
-        <!-- 全螢幕畫框拖動定位懸浮快選列 -->
-        <div class="mask-float" id="frameFloat">
-          <button class="mf-btn on" id="ffSnap" title="切換自動吸附">🧲 吸附</button>
-          <button class="mf-btn" id="ffCenter" title="一鍵置中">🎯 置中</button>
-          <button class="mf-btn pri" id="ffDone" title="返回畫框與匯出面板">✔ 完成</button>
-        </div>
-
         <div class="zoom-controls">
           <button class="zoom-btn" id="zoomOutBtn">－</button>
           <button class="zoom-btn" id="zoomResetBtn" style="width:auto;padding:0 9px;font-size:11px">100%</button>
           <button class="zoom-btn" id="zoomInBtn">＋</button>
         </div>
       </div>
-      <div class="thumbs" id="thumbBar"></div>
+      <div class="bottom-strip" id="bottomStrip">
+        <div class="thumbs" id="thumbBar"></div>
+        <!-- 遮色片模式工具列（原位取代縮圖列，零遮擋畫布、零額外高度） -->
+        <div class="strip-bar" id="maskFloat">
+          <button class="mf-btn on" id="mfBrush">🖌 繪製</button>
+          <button class="mf-btn" id="mfErase">🧽 擦除</button>
+          <button class="mf-btn on" id="mfRed" title="切換紅色覆蓋">🔴 紅膜</button>
+          <button class="mf-btn pri" id="mfExit" title="退出遮色片">✔ 完成</button>
+        </div>
+        <!-- 全螢幕畫框拖動定位工具列（原位取代縮圖列，零遮擋畫布） -->
+        <div class="strip-bar" id="frameFloat">
+          <button class="mf-btn on" id="ffSnap" title="切換自動吸附">🧲 吸附</button>
+          <button class="mf-btn" id="ffCenter" title="一鍵置中">🎯 置中</button>
+          <button class="mf-btn pri" id="ffDone" title="返回畫框與匯出面板">✔ 完成</button>
+        </div>
+      </div>
     </div>
     <aside class="dock" id="dock">
       <div class="sheet-handle" id="sheetHandle" title="拖曳調整高度／點一下切換大小"></div>

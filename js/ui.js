@@ -36,7 +36,8 @@ import {
   handleFiles,
   pushHist,
   isPresetModalOpen,
-  closePresetModal
+  closePresetModal,
+  syncBottomStrip
 } from './storage.js?v=13.0.0';
 import { updateExportInfo } from './export.js?v=13.0.0';
 import { clearBgBlurCache } from './stages/texture_frame.js?v=13.0.0';
@@ -221,6 +222,7 @@ export function syncFrameUI(){
 
   if($('frameFloat')){
     $('frameFloat').classList.toggle('show',!!(state.frameFreeView&&state.queue.length>0&&!state.maskEditMode&&!state.cropping));
+    syncBottomStrip();
   }
 }
 
@@ -599,19 +601,26 @@ export function initUI(){
 
   if(!isMob())openPanel(3);
 
-  /* 手機底部面板拖曳手把 */
+  /* 手機底部面板拖曳手把（下拉低於 95px 自動收合；點一下循環切換 小／中／大／收合） */
   let drag=null;
   handle.addEventListener('pointerdown',e=>{drag={y:e.clientY,h:panel.offsetHeight,moved:false};try{handle.setPointerCapture(e.pointerId);}catch(_){}});
   handle.addEventListener('pointermove',e=>{
     if(!drag)return;
     const dy=drag.y-e.clientY;if(Math.abs(dy)>5)drag.moved=true;if(!drag.moved)return;
-    dock.style.setProperty('--sheet-h',Math.round(Math.max(120,Math.min(innerHeight*0.74,drag.h+dy)))+'px');
+    const nextH=drag.h+dy;
+    dock.style.setProperty('--sheet-h',Math.round(Math.max(56,Math.min(innerHeight*0.72,nextH)))+'px');
   });
   const endDrag=()=>{
     if(!drag)return;
+    const H=innerHeight;
     if(!drag.moved){
-      const H=innerHeight,steps=[.26,.42,.64].map(v=>Math.round(H*v)),h=panel.offsetHeight;
-      dock.style.setProperty('--sheet-h',(steps.find(s=>s>h+10)||steps[0])+'px');
+      const steps=[.24,.38,.58].map(v=>Math.round(H*v)),h=panel.offsetHeight;
+      const nxt=steps.find(s=>s>h+14);
+      if(nxt)dock.style.setProperty('--sheet-h',nxt+'px');
+      else{dock.style.setProperty('--sheet-h',Math.round(H*0.30)+'px');closePanel();drag=null;return;}
+    }else if(panel.offsetHeight<95){
+      dock.style.setProperty('--sheet-h',Math.round(H*0.30)+'px');
+      closePanel();drag=null;return;
     }
     drag=null;relayout();
   };

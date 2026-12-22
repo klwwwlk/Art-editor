@@ -33,6 +33,15 @@ function releaseItemUrls(it){
   }
 }
 
+export function syncBottomStrip(){
+  const bar=$('thumbBar'),strip=$('bottomStrip');
+  const mf=$('maskFloat'),ff=$('frameFloat');
+  const barActive=!!((mf&&mf.classList.contains('show'))||(ff&&ff.classList.contains('show')));
+  const showThumbs=state.queue.length>0&&!barActive;
+  if(bar)bar.style.display=showThumbs?'flex':'none';
+  if(strip)strip.style.display=(showThumbs||barActive)?'flex':'none';
+}
+
 export function syncEmptyUI(){
   const has=state.queue.length>0;
   $('emptyHero').classList.toggle('hidden',has);
@@ -44,6 +53,7 @@ export function syncEmptyUI(){
     if($('maskFloat'))$('maskFloat').classList.remove('show');
     if($('frameFloat'))$('frameFloat').classList.remove('show');
   }
+  syncBottomStrip();
   syncFrameDragState();
 }
 
@@ -101,7 +111,7 @@ export function updateExpoDropdown(){
 /* 載入第 1 張照片即顯示底部狀態縮圖列，且右上角常駐關閉叉叉 */
 export function renderThumbBar(){
   const bar=$('thumbBar');if(!bar)return;
-  bar.style.display=state.queue.length>0?'flex':'none';
+  syncBottomStrip();
   if(!state.queue.length){bar.innerHTML='';return;}
 
   const cur=state.queue[state.activeIdx];
